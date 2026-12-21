@@ -1,6 +1,13 @@
 name: Gemma 4 Colab GPU Benchmark
 
 on:
+  push:
+    branches: [main]
+    paths:
+      - ".github/workflows/gemma-test.yml"
+      - "run_gemma.py"
+      - "config.yml"
+      - "requirements.txt"
   workflow_dispatch:
     inputs:
       max_new_tokens:
@@ -27,8 +34,8 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 180
     env:
-      COLAB_MAX_NEW_TOKENS: ${{ inputs.max_new_tokens }}
-      COLAB_PROMPT: ${{ inputs.prompt }}
+      COLAB_MAX_NEW_TOKENS: ${{ inputs.max_new_tokens || '128' }}
+      COLAB_PROMPT: ${{ inputs.prompt || 'اشرح باختصار كيف تعمل شبكات الحاسوب، مع مثال بسيط.' }}
       GOOGLE_APPLICATION_CREDENTIALS: ${{ runner.temp }}/colab-adc.json
 
     steps:
