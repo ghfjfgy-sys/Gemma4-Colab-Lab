@@ -16,7 +16,12 @@ def install_runtime_dependencies():
         "sentencepiece",
     ]
     print("[setup] Installing inference dependencies in the Colab VM...", flush=True)
-    subprocess.check_call([sys.executable, "-m", "pip", "install", "-q", "-U", *packages])
+    print("[setup] Pip progress will be shown below.", flush=True)
+    subprocess.check_call([
+        sys.executable, "-m", "pip", "install", "-U",
+        "--progress-bar=on", *packages
+    ])
+    print("[setup] Dependencies installed successfully.", flush=True)
 
 
 def main():
@@ -41,7 +46,7 @@ def main():
 
     gpu_name = torch.cuda.get_device_name(0)
     print(f"[hardware] {gpu_name}", flush=True)
-    print(f"[model] google/gemma-4-E4B-it (4-bit NF4)", flush=True)
+    print("[model] google/gemma-4-E4B-it (4-bit NF4)", flush=True)
     print("[model] Downloading model and loading it; first run can take a while...", flush=True)
 
     model_id = "google/gemma-4-E4B-it"
