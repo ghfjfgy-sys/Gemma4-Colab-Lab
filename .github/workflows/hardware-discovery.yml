@@ -12,9 +12,9 @@ concurrency:
 
 jobs:
   discover:
-    name: Probe L4, G4 and TPU v6e
+    name: Probe T4, L4, G4 and TPU v6e
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    timeout-minutes: 60
 
     steps:
       - name: Checkout repository
@@ -49,10 +49,12 @@ jobs:
           echo "ADC credential file validated."
 
       - name: Probe accelerators sequentially
+        id: probe
         shell: bash
         run: |
           mkdir -p results
-          overall_failures=0
+          available_count=0
+          failed_count=0
 
           probe() {
             label="$1"
@@ -75,15 +77,19 @@ jobs:
 
             if [ "$status" -eq 0 ]; then
               echo "AVAILABLE: ${label}" | tee -a results/summary.txt
+              available_count=$((available_count + 1))
             else
               echo "UNAVAILABLE_OR_FAILED: ${label} (exit ${status})" | tee -a results/summary.txt
-              overall_failures=$((overall_failures + 1))
+              failed_count=$((failed_count + 1))
             fi
+
             echo "The one-shot Colab run now exits; the CLI tears down its temporary runtime."
             sleep 15
           }
 
           : > results/summary.txt
+          # T4 is the baseline check; the other accelerator requests may be subject to account access and capacity.
+          probe "T4" "gpu" "T4"
           probe "L4" "gpu" "L4"
           probe "G4" "gpu" "G4"
           probe "TPU-v6e1" "tpu" "v6e1"
@@ -91,8 +97,24 @@ jobs:
           echo
           echo "===== HARDWARE DISCOVERY SUMMARY ====="
           cat results/summary.txt
-          echo "See each accelerator log for allocation errors and detected hardware."
-          echo "failures=$overall_failures" >> "$GITHUB_OUTPUT"
+          echo "Available: $available_count; unavailable/failed: $failed_count"
+
+          {
+            echo "## Colab hardware discovery"
+            echo
+            cat results/summary.txt
+            echo
+            echo "Available: $available_count | Unavailable/failed: $failed_count"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+          echo "available_count=$available_count" >> "$GITHUB_OUTPUT"
+          echo "failed_count=$failed_count" >> "$GITHUB_OUTPUT"
+
+      - name: Mark discovery failed when no accelerator is available
+        if: always() && steps.probe.outcome == 'success' && steps.probe.outputs.available_count == '0'
+        run: |
+          echo "::error::Colab did not allocate any tested accelerator. Review the per-accelerator logs in the artifact."
+          exit 1
 
       - name: Upload hardware discovery report
         if: always()
