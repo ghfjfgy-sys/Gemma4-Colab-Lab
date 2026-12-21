@@ -1,0 +1,90 @@
+name: Gemma 4 Colab GPU Benchmark
+
+on:
+  workflow_dispatch:
+    inputs:
+      max_new_tokens:
+        description: "Maximum generated tokens (1-512)"
+        required: true
+        default: "128"
+        type: string
+      prompt:
+        description: "Prompt to send to Gemma 4"
+        required: true
+        default: "اشرح باختصار كيف تعمل شبكات الحاسوب، مع مثال بسيط."
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: gemma4-colab-benchmark
+  cancel-in-progress: false
+
+jobs:
+  benchmark:
+    name: Run Gemma 4 on Colab T4
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    env:
+      COLAB_MAX_NEW_TOKENS: ${{ inputs.max_new_tokens }}
+      COLAB_PROMPT: ${{ inputs.prompt }}
+      GOOGLE_APPLICATION_CREDENTIALS: ${{ runner.temp }}/colab-adc.json
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+
+      - name: Install Colab CLI
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -r requirements.txt
+          colab --version
+
+      - name: Configure Google Colab authentication
+        env:
+          COLAB_ADC_JSON_B64: ${{ secrets.COLAB_ADC_JSON_B64 }}
+        run: |
+          if [ -z "$COLAB_ADC_JSON_B64" ]; then
+            echo "::error::Missing COLAB_ADC_JSON_B64 repository secret. Follow the setup steps in README.md."
+            exit 1
+          fi
+          printf '%s' "$COLAB_ADC_JSON_B64" | base64 --decode > "$GOOGLE_APPLICATION_CREDENTIALS"
+          chmod 600 "$GOOGLE_APPLICATION_CREDENTIALS"
+          python -m json.tool "$GOOGLE_APPLICATION_CREDENTIALS" > /dev/null
+          echo "Google ADC credential file is present and valid JSON."
+
+      - name: Run benchmark on Colab T4
+        shell: bash
+        run: |
+          mkdir -p results
+          set -o pipefail
+          colab --auth adc run --gpu T4 --timeout 0 run_gemma.py 2>&1 | tee results/colab-run.log
+
+      - name: Extract benchmark JSON
+        if: always()
+        run: |
+          mkdir -p results
+          if [ -f results/colab-run.log ]; then
+            grep '^RESULT_JSON:' results/colab-run.log | tail -n 1 | sed 's/^RESULT_JSON://' > results/latest.json || true
+          fi
+          if [ -s results/latest.json ]; then
+            python -m json.tool results/latest.json
+          else
+            echo "No benchmark JSON was produced. See colab-run.log for details."
+          fi
+
+      - name: Upload benchmark results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: gemma4-colab-results
+          path: results/
+          if-no-files-found: warn
+          retention-days: 14
