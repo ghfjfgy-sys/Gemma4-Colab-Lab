@@ -76,7 +76,8 @@ jobs:
         run: |
           mkdir -p results
           set -o pipefail
-          colab --auth=adc run --gpu T4 run_gemma.py 2>&1 | tee results/colab-run.log
+          echo "Starting Colab GPU benchmark; idle timeout is disabled."
+          colab --auth=adc run --gpu T4 --timeout 0 run_gemma.py 2>&1 | tee results/colab-run.log
 
       - name: Extract benchmark JSON
         if: always()
