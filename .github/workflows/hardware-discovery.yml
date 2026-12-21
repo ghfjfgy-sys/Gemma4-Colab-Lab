@@ -1,0 +1,104 @@
+name: Colab Hardware Availability Test
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: colab-hardware-discovery
+  cancel-in-progress: false
+
+jobs:
+  discover:
+    name: Probe L4, G4 and TPU v6e
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install Colab CLI
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -r requirements.txt
+          colab version
+
+      - name: Configure Google Colab authentication
+        env:
+          COLAB_ADC_JSON_B64: ${{ secrets.COLAB_ADC_JSON_B64 }}
+        shell: bash
+        run: |
+          if [ -z "$COLAB_ADC_JSON_B64" ]; then
+            echo "::error::Missing COLAB_ADC_JSON_B64 repository secret."
+            exit 1
+          fi
+
+          CREDENTIAL_FILE="$RUNNER_TEMP/colab-adc.json"
+          printf '%s' "$COLAB_ADC_JSON_B64" | base64 --decode > "$CREDENTIAL_FILE"
+          chmod 600 "$CREDENTIAL_FILE"
+          python -m json.tool "$CREDENTIAL_FILE" > /dev/null
+          echo "GOOGLE_APPLICATION_CREDENTIALS=$CREDENTIAL_FILE" >> "$GITHUB_ENV"
+          echo "ADC credential file validated."
+
+      - name: Probe accelerators sequentially
+        shell: bash
+        run: |
+          mkdir -p results
+          overall_failures=0
+
+          probe() {
+            label="$1"
+            kind="$2"
+            accelerator="$3"
+            log="results/${label}.log"
+
+            echo "=================================================="
+            echo "Testing ${label} (${kind} ${accelerator})"
+            echo "=================================================="
+
+            set +e
+            if [ "$kind" = "gpu" ]; then
+              COLAB_PROBE_ACCELERATOR="$label" colab --auth=adc run --gpu "$accelerator" --timeout 0 scripts/hardware_probe.py 2>&1 | tee "$log"
+            else
+              COLAB_PROBE_ACCELERATOR="$label" colab --auth=adc run --tpu "$accelerator" --timeout 0 scripts/hardware_probe.py 2>&1 | tee "$log"
+            fi
+            status=${PIPESTATUS[0]}
+            set -e
+
+            if [ "$status" -eq 0 ]; then
+              echo "AVAILABLE: ${label}" | tee -a results/summary.txt
+            else
+              echo "UNAVAILABLE_OR_FAILED: ${label} (exit ${status})" | tee -a results/summary.txt
+              overall_failures=$((overall_failures + 1))
+            fi
+            echo "The one-shot Colab run now exits; the CLI tears down its temporary runtime."
+            sleep 15
+          }
+
+          : > results/summary.txt
+          probe "L4" "gpu" "L4"
+          probe "G4" "gpu" "G4"
+          probe "TPU-v6e1" "tpu" "v6e1"
+
+          echo
+          echo "===== HARDWARE DISCOVERY SUMMARY ====="
+          cat results/summary.txt
+          echo "See each accelerator log for allocation errors and detected hardware."
+          echo "failures=$overall_failures" >> "$GITHUB_OUTPUT"
+
+      - name: Upload hardware discovery report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: colab-hardware-discovery
+          path: results/
+          if-no-files-found: warn
+          retention-days: 14
