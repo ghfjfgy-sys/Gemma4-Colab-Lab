@@ -36,7 +36,6 @@ jobs:
     env:
       COLAB_MAX_NEW_TOKENS: ${{ inputs.max_new_tokens || '128' }}
       COLAB_PROMPT: ${{ inputs.prompt || 'اشرح باختصار كيف تعمل شبكات الحاسوب، مع مثال بسيط.' }}
-      GOOGLE_APPLICATION_CREDENTIALS: ${{ runner.temp }}/colab-adc.json
 
     steps:
       - name: Checkout repository
@@ -57,14 +56,19 @@ jobs:
       - name: Configure Google Colab authentication
         env:
           COLAB_ADC_JSON_B64: ${{ secrets.COLAB_ADC_JSON_B64 }}
+        shell: bash
         run: |
           if [ -z "$COLAB_ADC_JSON_B64" ]; then
             echo "::error::Missing COLAB_ADC_JSON_B64 repository secret."
             exit 1
           fi
-          printf '%s' "$COLAB_ADC_JSON_B64" | base64 --decode > "$GOOGLE_APPLICATION_CREDENTIALS"
-          chmod 600 "$GOOGLE_APPLICATION_CREDENTIALS"
-          python -m json.tool "$GOOGLE_APPLICATION_CREDENTIALS" > /dev/null
+
+          CREDENTIAL_FILE="$RUNNER_TEMP/colab-adc.json"
+          printf '%s' "$COLAB_ADC_JSON_B64" | base64 --decode > "$CREDENTIAL_FILE"
+          chmod 600 "$CREDENTIAL_FILE"
+          python -m json.tool "$CREDENTIAL_FILE" > /dev/null
+
+          echo "GOOGLE_APPLICATION_CREDENTIALS=$CREDENTIAL_FILE" >> "$GITHUB_ENV"
           echo "Google ADC credential file is present and valid JSON."
 
       - name: Run benchmark on Colab T4
@@ -76,6 +80,7 @@ jobs:
 
       - name: Extract benchmark JSON
         if: always()
+        shell: bash
         run: |
           mkdir -p results
           if [ -f results/colab-run.log ]; then
