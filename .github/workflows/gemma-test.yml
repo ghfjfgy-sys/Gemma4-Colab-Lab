@@ -45,14 +45,14 @@ jobs:
         run: |
           python -m pip install --upgrade pip
           python -m pip install -r requirements.txt
-          colab --version
+          colab version
 
       - name: Configure Google Colab authentication
         env:
           COLAB_ADC_JSON_B64: ${{ secrets.COLAB_ADC_JSON_B64 }}
         run: |
           if [ -z "$COLAB_ADC_JSON_B64" ]; then
-            echo "::error::Missing COLAB_ADC_JSON_B64 repository secret. Follow the setup steps in README.md."
+            echo "::error::Missing COLAB_ADC_JSON_B64 repository secret."
             exit 1
           fi
           printf '%s' "$COLAB_ADC_JSON_B64" | base64 --decode > "$GOOGLE_APPLICATION_CREDENTIALS"
@@ -65,7 +65,7 @@ jobs:
         run: |
           mkdir -p results
           set -o pipefail
-          colab --auth adc run --gpu T4 --timeout 0 run_gemma.py 2>&1 | tee results/colab-run.log
+          colab --auth=adc run --gpu T4 run_gemma.py 2>&1 | tee results/colab-run.log
 
       - name: Extract benchmark JSON
         if: always()
