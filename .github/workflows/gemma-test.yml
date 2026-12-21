@@ -75,9 +75,28 @@ jobs:
         shell: bash
         run: |
           mkdir -p results
-          set -o pipefail
-          echo "Starting Colab GPU benchmark; idle timeout is disabled."
-          colab --auth=adc run --gpu T4 --timeout 0 run_gemma.py 2>&1 | tee results/colab-run.log
+          echo "Starting Colab GPU benchmark with allocation retries." | tee results/colab-run.log
+          for attempt in 1 2 3; do
+            echo "[retry] Colab allocation attempt $attempt/3" | tee -a results/colab-run.log
+            set +e
+            colab --auth=adc run --gpu T4 --timeout 0 run_gemma.py 2>&1 | tee -a results/colab-run.log
+            status=${PIPESTATUS[0]}
+            set -e
+            if [ "$status" -eq 0 ]; then
+              exit 0
+            fi
+            if ! grep -q "Allocation refused (precondition failed)" results/colab-run.log; then
+              echo "::error::Colab run failed for a reason other than GPU allocation."
+              exit "$status"
+            fi
+            if [ "$attempt" -lt 3 ]; then
+              delay=$((attempt * 60))
+              echo "[retry] Colab refused GPU allocation. Waiting ${delay}s before retry." | tee -a results/colab-run.log
+              sleep "$delay"
+            fi
+          done
+          echo "::error::Colab refused T4 allocation after 3 attempts. This may be an account usage limit or temporary capacity issue."
+          exit 1
 
       - name: Extract benchmark JSON
         if: always()
