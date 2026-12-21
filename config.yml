@@ -1,0 +1,24 @@
+project:
+  name: Gemma4-Colab-Lab
+  purpose: Benchmark Gemma 4 E4B Instruct on Google Colab GPU from GitHub Actions
+
+runtime:
+  provider: Google Colab
+  requested_gpu: T4
+  quantization: 4-bit-nf4
+  auto_stop: true
+
+model:
+  id: google/gemma-4-E4B-it
+  framework: transformers
+  minimum_transformers: "5.10.1"
+
+benchmark:
+  default_max_new_tokens: 128
+  max_allowed_new_tokens: 512
+  language: Arabic
+  prompt: "اشرح باختصار كيف تعمل شبكات الحاسوب، مع مثال بسيط."
+
+outputs:
+  json: results/latest.json
+  log: results/colab-run.log
