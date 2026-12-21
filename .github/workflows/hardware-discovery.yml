@@ -1,6 +1,13 @@
 name: Colab Hardware Availability Test
 
 on:
+  push:
+    branches:
+      - main
+    paths:
+      - ".github/workflows/hardware-discovery.yml"
+      - "scripts/hardware_probe.py"
+      - "requirements.txt"
   workflow_dispatch:
 
 permissions:
@@ -88,7 +95,7 @@ jobs:
           }
 
           : > results/summary.txt
-          # T4 is the baseline check; the other accelerator requests may be subject to account access and capacity.
+          # T4 is the baseline check; all successful allocations may consume Colab compute units.
           probe "T4" "gpu" "T4"
           probe "L4" "gpu" "L4"
           probe "G4" "gpu" "G4"
